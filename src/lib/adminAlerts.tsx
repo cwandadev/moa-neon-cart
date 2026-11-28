@@ -34,11 +34,12 @@ async function compute(): Promise<AdminAlerts | null> {
       .eq("fulfilment_status", "confirmed")
       .order("created_at", { ascending: true })
       .limit(1),
-    supabase.from("products").select("id", { count: "exact", head: true }).is("archived_at", null).lte("stock", 0),
+    supabase.from("products").select("id", { count: "exact", head: true }).is("archived_at", null).eq("contact_only", false).lte("stock", 0),
     supabase
       .from("products")
       .select("id", { count: "exact", head: true })
       .is("archived_at", null)
+      .eq("contact_only", false)
       .gt("stock", 0)
       .lte("stock", LOW_STOCK),
     // Customers waiting: chats that are open and whose last message came from the customer (migration 000018).

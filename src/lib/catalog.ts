@@ -42,6 +42,7 @@ export type ProductRow = {
   option1_name?: string | null;
   option2_name?: string | null;
   product_variants?: VariantRow[] | null;
+  contact_only?: boolean | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -77,6 +78,7 @@ export function rowToProduct(row: ProductRow): Product {
     optionNames: [row.option1_name, row.option2_name].filter((n): n is string => Boolean(n)),
     variants,
     ...(row.sku ? { sku: row.sku } : {}),
+    ...(row.contact_only ? { contactOnly: true } : {}),
   };
 }
 

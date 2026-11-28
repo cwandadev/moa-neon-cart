@@ -29,9 +29,10 @@ export function ProductCard({ product }: { product: Product }) {
   const navigate = useNavigate();
   const wished = isWished(product.id);
   const [added, setAdded] = useState(false);
-  const hasOptions = (product.optionNames?.length ?? 0) > 0;
+  const byContact = Boolean(product.contactOnly);
+  const hasOptions = !byContact && (product.optionNames?.length ?? 0) > 0;
   const stock = stockLabel(product);
-  const soldOut = !product.inStock;
+  const soldOut = !byContact && !product.inStock;
 
   return (
     <article className="group relative flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card hover:border-primary/40 sm:hover:-translate-y-1 sm:hover:shadow-[0_20px_50px_-24px_var(--primary)]">
@@ -85,7 +86,8 @@ export function ProductCard({ product }: { product: Product }) {
         {hasOptions && (
           <p className="-mt-1 truncate font-body text-[11px] text-muted-foreground">{product.optionNames?.join(" · ")}</p>
         )}
-        {stock.tone === "low" && <StockBadge product={product} className="self-start px-2 py-0.5 text-[10px]" />}
+        {byContact && <p className="-mt-1 truncate font-body text-[11px] text-muted-foreground">Contact the store to buy</p>}
+        {!byContact && stock.tone === "low" && <StockBadge product={product} className="self-start px-2 py-0.5 text-[10px]" />}
 
         <div className="mt-auto flex items-end justify-between gap-2 pt-1 sm:pt-2">
           <div className="min-w-0">
@@ -96,7 +98,7 @@ export function ProductCard({ product }: { product: Product }) {
               </p>
             )}
           </div>
-          {hasOptions ? (
+          {byContact ? null : hasOptions ? (
             <Button
               size="icon"
               variant="neon"

@@ -680,7 +680,7 @@ function MyOrders() {
       const variant = it.variant_id ? (variants.find((v) => v.id === it.variant_id) ?? null) : null;
       const hasOptions = variants.length > 0;
       const stock = hasOptions ? (variant?.stock ?? 0) : p.stock;
-      if ((hasOptions && !variant) || stock <= 0) {
+      if (p.contactOnly || (hasOptions && !variant) || stock <= 0) {
         skipped.push(it.name);
         continue;
       }

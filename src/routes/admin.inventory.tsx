@@ -454,6 +454,7 @@ function Inventory() {
       const { data, error } = await supabase
         .from("products")
         .select("id, name, sku, stock, images, archived_at, category:categories(name), product_variants(id, option1, option2, sku, stock, position)")
+        .eq("contact_only", false) // contact-to-buy products keep no stock
         .order("name")
         .limit(500);
       if (error) throw error;

@@ -103,6 +103,7 @@ function Overview() {
           .from("products")
           .select("id, name, sku, stock, images")
           .is("archived_at", null)
+          .eq("contact_only", false)
           .lte("stock", LOW_STOCK)
           .order("stock", { ascending: true })
           .limit(6),

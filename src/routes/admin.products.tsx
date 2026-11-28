@@ -64,6 +64,8 @@ type Row = {
   care: string | null;
   category: { name: string } | null;
   product_variants: DbVariant[];
+  contact_only: boolean;
+  contact_store_id: string | null;
 };
 type Cat = { id: string; name: string };
 
@@ -183,7 +185,7 @@ type Form = {
   care: string;
   tags: string;
 };
-type Errors = Partial<Record<keyof Form | "options" | "specs", string | undefined>>;
+type Errors = Partial<Record<keyof Form | "options" | "specs" | "contactStore", string | undefined>>;
 
 const num = (v: string) => (v.trim() === "" ? undefined : Number(v.replace(/[,\s]/g, "")));
 
@@ -391,14 +393,18 @@ function ProductEditor({
       swatch: v.swatch ?? "",
     })), { sync: true });
 
+  // Contact to buy: no stock, options or cart; the customer calls the chosen store.
+  const [contactOnly, setContactOnly] = usePersistedState(`moa:pe:${product?.id ?? "new"}:contactOnly`, base?.contact_only ?? false, { sync: true });
+  const [contactStore, setContactStore] = usePersistedState(`moa:pe:${product?.id ?? "new"}:contactStore`, base?.contact_store_id ?? "", { sync: true });
+
   // Where the stock starts: with more than one warehouse, the starting stock is given warehouse by warehouse.
-  const [warehouses, setWarehouses] = useState<Array<{ id: string; name: string; is_default: boolean }>>([]);
+  const [warehouses, setWarehouses] = useState<Array<{ id: string; name: string; is_default: boolean; phone: string }>>([]);
   const [whStock, setWhStock] = useState<Record<string, string>>({});
   useEffect(() => {
     void (async () => {
       try {
-        const { data, error } = await supabase.from("warehouses").select("id, name, is_default").eq("active", true).is("archived_at", null).order("name");
-        if (!error && data) setWarehouses([...(data as Array<{ id: string; name: string; is_default: boolean }>)].sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.name.localeCompare(b.name)));
+        const { data, error } = await supabase.from("warehouses").select("id, name, is_default, phone").eq("active", true).is("archived_at", null).order("name");
+        if (!error && data) setWarehouses([...(data as Array<{ id: string; name: string; is_default: boolean; phone: string }>)].sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.name.localeCompare(b.name)));
       } catch {
         /* an older database has no warehouses: the form is the one it always was */
       }
@@ -490,8 +496,8 @@ function ProductEditor({
       categoryId: form.categoryId,
       price: num(form.price),
       oldPrice: num(form.oldPrice),
-      cost: num(form.cost),
-      stock: hasOptions ? 0 : multi && !product ? whTotal : num(form.stock),
+      cost: contactOnly ? (num(form.cost) ?? 0) : num(form.cost),
+      stock: contactOnly || hasOptions ? 0 : multi && !product ? whTotal : num(form.stock),
       images: form.images,
       blurb: form.blurb,
       description: form.description,
@@ -502,7 +508,12 @@ function ProductEditor({
         .filter(Boolean),
     });
     const errs: Errors = {};
-    if (multi && !product && !hasOptions && warehouses.some((w) => whStock[w.id] !== undefined && whStock[w.id] !== "" && !/^\d+$/.test(whStock[w.id]!))) errs.stock = "Enter a whole number in every warehouse, 0 or more.";
+    if (contactOnly) {
+      const chosen = warehouses.find((w) => w.id === contactStore);
+      if (!chosen) errs.contactStore = "Choose an open store for customers to call.";
+      else if (!chosen.phone.trim()) errs.contactStore = `${chosen.name} has no phone number. Add one on the Stores page first.`;
+    }
+    if (!contactOnly && multi && !product && !hasOptions && warehouses.some((w) => whStock[w.id] !== undefined && whStock[w.id] !== "" && !/^\d+$/.test(whStock[w.id]!))) errs.stock = "Enter a whole number in every warehouse, 0 or more.";
     if (!r.success) {
       for (const i of r.error.issues) {
         const k = i.path[0] as keyof Form;
@@ -510,8 +521,8 @@ function ProductEditor({
       }
     }
 
-    // Options
-    if (hasOptions) {
+    // Options (a contact-to-buy product has none to check: what it had before is left as it was)
+    if (!contactOnly && hasOptions) {
       if (!opt1Name.trim()) errs.options = "Name the first option, for example Size.";
       else if (opt1Values.length === 0) errs.options = "Add at least one value, for example S, M, L.";
       else if (opt2Values.length > 0 && !opt2Name.trim()) errs.options = "Name the second option, for example Color.";
@@ -565,7 +576,10 @@ function ProductEditor({
     try {
       let id = product?.id ?? "";
       let productSku = product?.sku ?? "";
-      const optionFields = hasOptions
+      const contactFields = { contact_only: contactOnly, contact_store_id: contactOnly ? contactStore : null };
+      const optionFields = contactOnly
+        ? {}
+        : hasOptions
         ? {
             option1_name: opt1Name.trim(),
             option2_name: opt2Values.length > 0 ? opt2Name.trim() : null,
@@ -587,6 +601,7 @@ function ProductEditor({
             specs: cleanSpecs,
             tags: d.tags,
             ...optionFields,
+            ...contactFields,
           })
           .eq("id", product.id);
         if (error) throw error;
@@ -607,7 +622,7 @@ function ProductEditor({
           price: d.price,
           old_price: d.oldPrice ?? null,
           sku: productSku,
-          stock: multi ? 0 : d.stock,        // with several warehouses the stock is set warehouse by warehouse, just after
+          stock: multi || contactOnly ? 0 : d.stock,        // with several warehouses the stock is set warehouse by warehouse, just after
           images: d.images,
           blurb: d.blurb,
           description: d.description,
@@ -615,6 +630,7 @@ function ProductEditor({
           specs: cleanSpecs,
           tags: d.tags,
           ...optionFields,
+          ...contactFields,
         });
         if (error) throw error;
       }
@@ -626,7 +642,9 @@ function ProductEditor({
 
       // Sync the options: remove, update and add combinations.
       const oldIds = existing.map((v) => v.id);
-      if (!hasOptions) {
+      if (contactOnly) {
+        // Sizes, colors and stock stay untouched, so switching this off brings them back.
+      } else if (!hasOptions) {
         if (oldIds.length > 0) {
           const { error } = await supabase.from("product_variants").delete().in("id", oldIds);
           if (error) throw error;
@@ -672,7 +690,7 @@ function ProductEditor({
       }
 
       // Opening stock, in each warehouse (and for each new option), in one go.
-      if (multi) {
+      if (multi && !contactOnly) {
         const payload = {
           stock: !hasOptions && !product ? Object.fromEntries(warehouses.map((w) => [w.id, Number(whStock[w.id]) || 0])) : {},
           variants: hasOptions ? variants.filter((v) => !v.id).map((v) => ({ option1: v.option1 || null, option2: v.option2 || null, stock: Object.fromEntries(warehouses.map((w) => [w.id, Number(v.wh?.[w.id]) || 0])) })) : [],
@@ -741,7 +759,40 @@ function ProductEditor({
           </Field>
         </Section>
 
-        <Section title="Price and stock">
+        <Section title="Contact to buy" hint="For products that are not sold through the shop. Customers see the photos, name, price and description, and call a store to buy.">
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-base">Customers must contact the store</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={contactOnly}
+              aria-label="Customers must contact the store"
+              onClick={() => setContactOnly((v) => !v)}
+              className={cn(
+                "relative h-8 w-14 shrink-0 rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                contactOnly ? "bg-primary" : "bg-muted",
+              )}
+            >
+              <span className={cn("absolute top-1 size-6 rounded-full bg-background transition-all", contactOnly ? "left-[30px]" : "left-1")} />
+            </button>
+          </div>
+          {contactOnly && (
+            <Field label="Store customers call" error={errors.contactStore}>
+              <select value={contactStore} onChange={(e) => setContactStore(e.target.value)} className={field}>
+                <option value="" className="bg-card">
+                  Choose a store
+                </option>
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id} className="bg-card">
+                    {w.name} {w.phone.trim() ? `(${w.phone.trim()})` : "(no phone number yet)"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </Section>
+
+        <Section title={contactOnly ? "Price" : "Price and stock"}>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Price (RWF)" error={errors.price}>
               <input value={form.price} onChange={set("price")} inputMode="numeric" className={field} />
@@ -749,17 +800,17 @@ function ProductEditor({
             <Field label="Old price (RWF, optional)" error={errors.oldPrice}>
               <input value={form.oldPrice} onChange={set("oldPrice")} inputMode="numeric" className={field} />
             </Field>
-            <Field label="Cost per unit (RWF)" error={errors.cost}>
+            <Field label={contactOnly ? "Cost per unit (RWF, optional)" : "Cost per unit (RWF)"} error={errors.cost}>
               <input value={form.cost} onChange={set("cost")} inputMode="numeric" className={field} />
             </Field>
           </div>
           <p className="-mt-1 text-sm text-muted-foreground">The cost is only visible to admins and is used for finance.</p>
-          {!product && !hasOptions && !multi && (
+          {!contactOnly && !product && !hasOptions && !multi && (
             <Field label="Starting stock" error={errors.stock}>
               <input value={form.stock} onChange={set("stock")} inputMode="numeric" className={field} />
             </Field>
           )}
-          {!product && !hasOptions && multi && (
+          {!contactOnly && !product && !hasOptions && multi && (
             <Field label="Starting stock in each warehouse" error={errors.stock}>
               <div className="grid gap-3 sm:grid-cols-2">
                 {warehouses.map((w) => (
@@ -832,6 +883,7 @@ function ProductEditor({
           )}
         </Section>
 
+        {!contactOnly && (
         <Section
           title="Options (sizes, colors…)"
           hint="Turn this on when customers must choose, for example a size or a color. Each combination gets its own stock, and optionally its own price and photo."
@@ -963,6 +1015,7 @@ function ProductEditor({
             </>
           )}
         </Section>
+        )}
 
         <Section title="Description">
           <Field label="Short description (optional)" error={errors.blurb}>
@@ -976,6 +1029,8 @@ function ProductEditor({
           </Field>
         </Section>
 
+        {!contactOnly && (
+        <>
         <Section
           title="Specifications"
           hint="Facts customers compare, such as Material, Weight or Size. SKU and Category are added automatically."
@@ -1029,6 +1084,8 @@ function ProductEditor({
             />
           </Field>
         </Section>
+        </>
+        )}
       </div>
     </AdminSheet>
   );
@@ -1040,6 +1097,7 @@ type ConfirmState = { ids: string[]; label: string } | null;
 
 function stockPill(p: Row): { label: string; cls: string } {
   if (p.archived_at) return { label: "Archived", cls: "bg-muted text-muted-foreground" };
+  if (p.contact_only) return { label: "Contact to buy", cls: "bg-secondary text-muted-foreground" };
   if (p.stock <= 0) return { label: "Out of stock", cls: "bg-destructive/10 text-destructive" };
   if (p.stock <= 5) return { label: `Low: ${p.stock} left`, cls: "bg-warning/10 text-warning" };
   return { label: `In stock: ${p.stock}`, cls: "bg-success/10 text-success" };
@@ -1090,7 +1148,7 @@ function Products() {
         supabase
           .from("products")
           .select(
-            "id, name, category_id, price, old_price, sku, stock, images, blurb, description, tags, archived_at, option1_name, option2_name, specs, care, category:categories(name), product_variants(id, sku, option1, option2, price, stock, image, swatch, position)",
+            "id, name, category_id, price, old_price, sku, stock, images, blurb, description, tags, archived_at, option1_name, option2_name, specs, care, contact_only, contact_store_id, category:categories(name), product_variants(id, sku, option1, option2, price, stock, image, swatch, position)",
           )
           .order("created_at", { ascending: false })
           .limit(500),
