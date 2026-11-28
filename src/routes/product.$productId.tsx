@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckoutDialog } from "@/components/shop/CheckoutDialog";
+import { ContactStore } from "@/components/shop/ContactStore";
 import { Header } from "@/components/shop/Header";
 import { OptionGroup } from "@/components/shop/OptionPicker";
 import { RatingBadge } from "@/components/reviews/RatingBadge";
@@ -113,7 +114,8 @@ function DetailBlock({ title, children }: { title: string; children: ReactNode }
 
 function ProductView({ product }: { product: Product }) {
   const { addToCartChecked, toggleWishlist, isWished, setCartOpen, setChatOpen } = useStore();
-  const variants = product.variants ?? [];
+  const byContact = Boolean(product.contactOnly); // photos, name, price, description and the store's number: nothing to buy here
+  const variants = byContact ? [] : (product.variants ?? []);
   const name1 = product.optionNames?.[0] ?? "";
   const name2 = product.optionNames?.[1] ?? "";
   const hasOptions = variants.length > 0 && name1 !== "";
@@ -325,12 +327,12 @@ function ProductView({ product }: { product: Product }) {
                   />
                 ))}
               </div>
-              {discount > 0 && totalStock > 0 && (
+              {!byContact && discount > 0 && totalStock > 0 && (
                 <span className="absolute left-3 top-3 rounded-full bg-destructive px-2.5 py-1 font-body text-xs font-semibold text-white">
                   -{discount}%
                 </span>
               )}
-              {totalStock <= 0 && (
+              {!byContact && totalStock <= 0 && (
                 <span className="absolute left-3 top-3 rounded-full bg-background/90 px-3 py-1 font-body text-xs font-semibold text-destructive">
                   Sold out
                 </span>
@@ -385,7 +387,7 @@ function ProductView({ product }: { product: Product }) {
             <h1 className="mt-1 font-display text-xl font-semibold leading-tight md:text-2xl lg:text-[1.75rem]">
               {product.name}
             </h1>
-            <RatingBadge productId={product.id} />
+            {!byContact && <RatingBadge productId={product.id} />}
             {product.blurb && <p className="mt-2 font-body text-sm text-muted-foreground">{product.blurb}</p>}
 
             <div className="mt-4 flex flex-wrap items-baseline gap-3">
@@ -394,11 +396,15 @@ function ProductView({ product }: { product: Product }) {
                 <span className="font-body text-base text-muted-foreground line-through">{money(product.oldPrice)}</span>
               )}
             </div>
-            <p className={cn("mt-1.5 flex items-center gap-2 font-body text-sm", status.cls)}>
-              <span className="size-2 rounded-full bg-current" />
-              {status.text}
-            </p>
-            <StoreAvailability productId={product.id} variantId={selected?.id ?? null} />
+            {!byContact && (
+              <>
+                <p className={cn("mt-1.5 flex items-center gap-2 font-body text-sm", status.cls)}>
+                  <span className="size-2 rounded-full bg-current" />
+                  {status.text}
+                </p>
+                <StoreAvailability productId={product.id} variantId={selected?.id ?? null} />
+              </>
+            )}
 
             {hasOptions && (
               <div ref={optionsRef} className="mt-5 grid gap-4 md:mt-6 md:gap-5">
@@ -435,6 +441,10 @@ function ProductView({ product }: { product: Product }) {
               </div>
             )}
 
+            {byContact ? (
+              <ContactStore productId={product.id} wished={wished} onWish={() => toggleWishlist(product.id)} />
+            ) : (
+            <>
             <div className="mt-5 grid gap-2.5 md:mt-6 md:gap-3">
               <div className="flex gap-3">
                 <div className="flex h-11 items-center rounded-xl border border-border md:h-12">
@@ -515,6 +525,8 @@ function ProductView({ product }: { product: Product }) {
                 </button>
               </li>
             </ul>
+            </>
+            )}
 
             {/* Phones: collapsible sections under the buy box */}
             <div className="mt-6 border-t border-border md:hidden">
@@ -523,13 +535,13 @@ function ProductView({ product }: { product: Product }) {
                   <p className="whitespace-pre-line">{product.description}</p>
                 </Accordion>
               )}
-              <Accordion title="Specifications">{specList}</Accordion>
-              {product.care && (
+              {!byContact && <Accordion title="Specifications">{specList}</Accordion>}
+              {!byContact && product.care && (
                 <Accordion title="Care & handling">
                   <p className="whitespace-pre-line">{product.care}</p>
                 </Accordion>
               )}
-              {product.shipping && (
+              {!byContact && product.shipping && (
                 <Accordion title="Delivery & shipping">
                   <p className="whitespace-pre-line">{product.shipping}</p>
                 </Accordion>
@@ -546,15 +558,15 @@ function ProductView({ product }: { product: Product }) {
                 <p className="whitespace-pre-line">{product.description}</p>
               </DetailBlock>
             )}
-            {product.care && (
+            {!byContact && product.care && (
               <DetailBlock title="Care & handling">
                 <p className="whitespace-pre-line">{product.care}</p>
               </DetailBlock>
             )}
           </div>
           <div className="grid content-start gap-8">
-            <DetailBlock title="Specifications">{specList}</DetailBlock>
-            {product.shipping && (
+            {!byContact && <DetailBlock title="Specifications">{specList}</DetailBlock>}
+            {!byContact && product.shipping && (
               <DetailBlock title="Delivery & shipping">
                 <p className="whitespace-pre-line">{product.shipping}</p>
               </DetailBlock>
@@ -562,9 +574,11 @@ function ProductView({ product }: { product: Product }) {
           </div>
         </div>
 
-        <div className="mt-12 border-t border-border pt-8 md:mt-14 md:pt-10">
-          <ReviewsSection productId={product.id} productName={product.name} />
-        </div>
+        {!byContact && (
+          <div className="mt-12 border-t border-border pt-8 md:mt-14 md:pt-10">
+            <ReviewsSection productId={product.id} productName={product.name} />
+          </div>
+        )}
 
         {related.length > 0 && (
           <section className="mt-12 border-t border-border pt-8 md:mt-14 md:pt-10">
@@ -578,7 +592,7 @@ function ProductView({ product }: { product: Product }) {
         )}
       </main>
 
-      <CheckoutDialog open={checkout} onOpenChange={setCheckout} items={[{ product: lineProduct(), qty }]} buyNow />
+      {!byContact && <CheckoutDialog open={checkout} onOpenChange={setCheckout} items={[{ product: lineProduct(), qty }]} buyNow />}
     </div>
   );
 }

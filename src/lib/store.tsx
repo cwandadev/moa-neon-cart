@@ -317,7 +317,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         );
         const refreshed = (i: CartItem): CartItem | null => {
           const p = fresh.get(i.product.baseId ?? i.product.id);
-          if (!p) return null;
+          if (!p || p.contactOnly) return null;
           if (i.product.variantId) {
             const v = p.variants?.find((x) => x.id === i.product.variantId);
             if (!v || v.stock <= 0) return null;
@@ -330,7 +330,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         for (const i of snapshot) {
           const n = refreshed(i);
           const name = i.product.name;
-          if (!n) issues.push({ id: i.product.id, kind: "removed", text: `${name} is sold out or no longer available, so it was taken out of your cart.` });
+          const byPhone = fresh.get(i.product.baseId ?? i.product.id)?.contactOnly;
+          if (!n) issues.push({ id: i.product.id, kind: "removed", text: byPhone ? `${name} can now only be bought by contacting the store, so it was taken out of your cart.` : `${name} is sold out or no longer available, so it was taken out of your cart.` });
           else if (n.qty < i.qty) issues.push({ id: i.product.id, kind: "reduced", text: `${name}: only ${n.qty} left, so the quantity was lowered.` });
           else if (n.product.price !== i.product.price) issues.push({ id: i.product.id, kind: "price", text: `${name}: the price changed from ${money(i.product.price)} to ${money(n.product.price)}.` });
         }
@@ -439,17 +440,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (adding.current) return { ok: false, added: 0 }; // a second tap while the first is being checked
       adding.current = true;
       try {
+        if (product.contactOnly) {
+          toast.error("To buy this item, contact the store.");
+          return { ok: false, added: 0 };
+        }
         let available = product.stock; // if the shop cannot be reached, trust what the page knew
         try {
           const { data, error } = await supabase
             .from("products")
-            .select("id, stock, archived_at, product_variants(id, stock)")
+            .select("id, stock, archived_at, contact_only, product_variants(id, stock)")
             .eq("id", product.baseId ?? product.id)
             .maybeSingle();
           if (!error) {
-            const row = data as unknown as { stock: number; archived_at: string | null; product_variants: { id: string; stock: number }[] | null } | null;
+            const row = data as unknown as { stock: number; archived_at: string | null; contact_only: boolean; product_variants: { id: string; stock: number }[] | null } | null;
             if (!row || row.archived_at) {
               toast.error("Sorry, this item is no longer available.");
+              return { ok: false, added: 0 };
+            }
+            if (row.contact_only) {
+              toast.error("To buy this item, contact the store.");
               return { ok: false, added: 0 };
             }
             const variants = row.product_variants ?? [];

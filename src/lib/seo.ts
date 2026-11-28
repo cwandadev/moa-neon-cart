@@ -83,6 +83,7 @@ type ProductLike = {
   stock: number;
   sku?: string | undefined;
   category?: unknown;
+  contactOnly?: boolean | undefined;
 };
 
 /** A short, plain description for search results (about 155 characters). */
@@ -111,7 +112,7 @@ export function productLd(p: ProductLike) {
       url,
       priceCurrency: SITE.currency,
       price: String(p.price),
-      availability: p.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: p.contactOnly ? "https://schema.org/InStoreOnly" : p.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
       itemCondition: "https://schema.org/NewCondition",
       seller: { "@id": absoluteUrl("/#organization") },
     },

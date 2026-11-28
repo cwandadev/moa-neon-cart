@@ -379,6 +379,7 @@ function WarehouseSheet({ warehouse, logoPath, onClose, onSaved }: { warehouse: 
         {input("wh-name", "Name", "name", { placeholder: "MOA Mart Musanze", maxLength: 60 })}
         {input("wh-address", "Address", "address", { placeholder: "KN 5 Rd, Musanze", maxLength: 200 })}
         {input("wh-phone", "Phone riders can call", "phone", { inputMode: "tel", placeholder: "07…", maxLength: 30 })}
+        <p className="-mt-3 text-sm text-muted-foreground">Customers also see this number on this store's contact-to-buy products, so use a business number.</p>
 
         {warehouse ? <LogoField warehouse={warehouse} logoPath={logoPath} onSaved={onSaved} /> : <p className="text-sm text-muted-foreground">Save the store first, then you can give it a logo.</p>}
 

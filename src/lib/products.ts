@@ -51,6 +51,8 @@ export type Product = {
   variantId?: string | undefined;
   variantLabel?: string | undefined;
   sku?: string | undefined;
+  /** Not sold through the shop: the customer calls the product's store to buy it. */
+  contactOnly?: boolean | undefined;
 };
 
 export type ProductVariant = {
