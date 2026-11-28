@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AuthLayout, Field, PasswordInput, SocialButtons, inputClass } from "@/components/auth/AuthLayout";
+import { SigningIn } from "@/components/auth/SigningIn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
@@ -19,6 +20,7 @@ function Register() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (ready && user) navigate({ to: "/" });
@@ -26,11 +28,19 @@ function Register() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError("");
     setNotice("");
-    const r = await signUp({ firstName, lastName, email, password });
-    if (!r.ok) setError(r.error);
-    else if (r.notice) setNotice(r.notice);
+    setBusy(true);
+    try {
+      const r = await signUp({ firstName, lastName, email, password });
+      if (!r.ok) setError(r.error);
+      else if (r.notice) setNotice(r.notice);
+      else return; // signed in: the loading screen stays until the next page opens
+    } catch {
+      setError("Something went wrong. Please try again.");
+    }
+    setBusy(false);
   };
 
   return (
@@ -62,12 +72,13 @@ function Register() {
         </Field>
         {notice && <p className="font-body text-sm text-accent">{notice}</p>}
         {error && <p className="font-body text-sm text-destructive">{error}</p>}
-        <Button type="submit" className="h-10 w-full rounded-xl bg-foreground text-background shadow-none hover:bg-foreground/90">Sign Up</Button>
+        <Button type="submit" disabled={busy} className="h-10 w-full rounded-xl bg-foreground text-background shadow-none hover:bg-foreground/90">Sign Up</Button>
       </form>
       <p className="mt-6 text-center font-body text-sm text-muted-foreground">
         Already have an account?{" "}
         <Link to="/login" className="font-medium text-foreground hover:text-primary">Log in</Link>
       </p>
+      {busy && <SigningIn title="Creating your account…" />}
     </AuthLayout>
   );
 }

@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SigningIn } from "@/components/auth/SigningIn";
 import { supabase } from "@/lib/supabase";
 import { captchaOptions } from "@/lib/turnstile";
 
@@ -151,11 +152,7 @@ export function GoogleSignIn({ fallback }: { fallback: ReactNode }) {
       {/* Google draws its button into this box; until then (and if it cannot) the old button is shown. */}
       <div ref={box} data-google-button className={state === "ready" ? "flex min-h-10 justify-center" : "hidden"} />
       {state !== "ready" && fallback}
-      {busy && (
-        <p role="status" className="text-center font-body text-xs text-muted-foreground">
-          Signing you in…
-        </p>
-      )}
+      {busy && <SigningIn title="Signing you in…" />}
       {error && (
         <p role="alert" className="text-center font-body text-xs text-destructive">
           {error}
