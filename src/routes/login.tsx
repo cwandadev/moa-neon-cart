@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { AuthLayout, Field, PasswordInput, SocialButtons, inputClass } from "@/components/auth/AuthLayout";
+import { SigningIn } from "@/components/auth/SigningIn";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
@@ -16,6 +17,7 @@ function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (ready && user) navigate({ to: "/" });
@@ -23,9 +25,17 @@ function Login() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError("");
-    const r = await logIn(email, password);
-    if (!r.ok) setError(r.error);
+    setBusy(true);
+    try {
+      const r = await logIn(email, password);
+      if (r.ok) return; // the loading screen stays until the next page opens
+      setError(r.error);
+    } catch {
+      setError("Something went wrong. Please try again.");
+    }
+    setBusy(false);
   };
 
   return (
@@ -55,12 +65,13 @@ function Login() {
           </Link>
         </div>
         {error && <p className="font-body text-sm text-destructive">{error}</p>}
-        <Button type="submit" className="h-10 w-full rounded-xl bg-foreground text-background shadow-none hover:bg-foreground/90">Log In</Button>
+        <Button type="submit" disabled={busy} className="h-10 w-full rounded-xl bg-foreground text-background shadow-none hover:bg-foreground/90">Log In</Button>
       </form>
       <p className="mt-6 text-center font-body text-sm text-muted-foreground">
         Don't have an account?{" "}
         <Link to="/register" className="font-medium text-foreground hover:text-primary">Sign up</Link>
       </p>
+      {busy && <SigningIn title="Signing you in…" />}
     </AuthLayout>
   );
 }
