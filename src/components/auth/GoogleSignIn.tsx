@@ -64,16 +64,42 @@ export async function makeNonce(): Promise<{ raw: string; hashed: string }> {
   return { raw, hashed };
 }
 
+/** A bot-check result works once and expires after 5 minutes, so one that is older than 4 is not used. */
+const FRESH_MS = 4 * 60 * 1000;
+type Options = Awaited<ReturnType<typeof captchaOptions>>;
+type Check = { options: Promise<Options>; doneAt: number | null };
+
+/** Starts the bot check now, so that its result is usually waiting by the time the person has picked their account. */
+function startCheck(): Check {
+  const check: Check = { doneAt: null, options: captchaOptions().catch((): Options => ({})) };
+  void check.options.then(() => {
+    check.doneAt = Date.now();
+  });
+  return check;
+}
+
+/** The early result if it is still good (or still on its way), otherwise a new one. */
+async function takeCheck(check: Check | null): Promise<Options> {
+  if (check && (check.doneAt === null || Date.now() - check.doneAt < FRESH_MS)) {
+    const options = await check.options;
+    if (options.captchaToken) return options;
+  }
+  return captchaOptions();
+}
+
 export function GoogleSignIn({ fallback }: { fallback: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const [state, setState] = useState<"loading" | "ready" | "unavailable">(googleClientId() ? "loading" : "unavailable");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const check = useRef<Check | null>(null);
 
   useEffect(() => {
     const clientId = googleClientId();
     if (!clientId) return undefined;
     let dead = false;
+    check.current ??= startCheck();
     void (async () => {
       try {
         if (!(await loadGoogleScript())) throw new Error("script");
@@ -89,16 +115,23 @@ export function GoogleSignIn({ fallback }: { fallback: ReactNode }) {
           cancel_on_tap_outside: true,
           callback: ({ credential }) => {
             setError("");
-            void captchaOptions()
-              .then((options) => supabase.auth.signInWithIdToken({ provider: "google", token: credential, nonce: nonce.raw, options }))
-              .then(({ error: e }) => {
-              if (e) {
-                console.error("Google sign-in failed:", e.message);
-                setError("Google sign-in did not work. Please try again, or use your email.");
-                return;
-              }
+            setBusy(true);
+            const early = check.current;
+            check.current = null; // a result can only be used once
+            const signIn = (options: Options) => supabase.auth.signInWithIdToken({ provider: "google", token: credential, nonce: nonce.raw, options });
+            const failed = (reason: unknown) => {
+              console.error("Google sign-in failed:", reason);
+              check.current = startCheck(); // ready for the next try
+              setBusy(false);
+              setError("Google sign-in did not work. Please try again, or use your email.");
+            };
+            void (async () => {
+              let { error: e } = await signIn(await takeCheck(early));
+              // The early result was refused: try once more with a new one.
+              if (e && /captcha/i.test(e.message)) ({ error: e } = await signIn(await captchaOptions()));
+              if (e) return failed(e.message);
               void navigate({ to: "/" }); // the same place the old button led to
-            });
+            })().catch(failed);
           },
         });
         const room = el.parentElement?.clientWidth || 320;
@@ -118,6 +151,11 @@ export function GoogleSignIn({ fallback }: { fallback: ReactNode }) {
       {/* Google draws its button into this box; until then (and if it cannot) the old button is shown. */}
       <div ref={box} data-google-button className={state === "ready" ? "flex min-h-10 justify-center" : "hidden"} />
       {state !== "ready" && fallback}
+      {busy && (
+        <p role="status" className="text-center font-body text-xs text-muted-foreground">
+          Signing you in…
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-center font-body text-xs text-destructive">
           {error}
